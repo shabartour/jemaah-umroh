@@ -87,7 +87,8 @@ The local web origin must be included in `ALLOWED_ORIGINS`.
 - Only JPEG and PNG images are accepted. MIME type, Base64 format, image signature, and a 6 MB decoded-size limit are checked.
 - Requests and responses use `Cache-Control: no-store`. The Worker does not log request bodies, images, ID tokens, Gemini responses, or extracted KTP fields.
 - Images are sent to Gemini for inference only; this Worker contains no upload or persistence logic. Review Gemini Paid Tier data-use terms and organizational privacy requirements before production.
-- Configure quotas and budget alerts for the Google AI Studio project. Cloudflare Workers Free has a separate daily request limit; check current limits before production use.
+- The Worker includes a per-staff rate-limit binding (10 scans per 60-second window, approximate per Cloudflare edge location). It is a protective throttle, not a strict global quota.
+- Configure Gemini API quotas and budget alerts in Google AI Studio/Cloud billing. Cloudflare Workers Free has a separate daily request limit; check current limits before production use.
 - AI output can be inaccurate. Staff must verify NIK, name, date of birth, and address against the original KTP before saving.
 
 ## Error handling
