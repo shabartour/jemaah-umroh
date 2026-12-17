@@ -12,6 +12,10 @@ Default model adalah `gemini-3.5-flash`. Dokumentasi Google saat ini mencantumka
 
 Jangan mengembalikan default ke `gemini-2.5-flash`; model tersebut sudah tidak digunakan oleh konfigurasi repository ini.
 
+## Runtime Node.js
+
+Cloud Functions menggunakan Node.js 22 pada `functions/package.json` dan `firebase.json`. Workflow deployment GitHub Actions juga menyiapkan Node.js 22. Jangan gunakan kembali Node.js 20 karena runtime tersebut sudah mencapai tanggal decommission Google Cloud pada 30 Oktober 2026.
+
 ## Environment variables
 
 Workflow `.github/workflows/deploy-firebase-backend.yml` menghasilkan `functions/.env.umroh-app-database` dari GitHub Actions repository variables. File sementara ini diabaikan Git.
