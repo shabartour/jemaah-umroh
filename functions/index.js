@@ -3,6 +3,7 @@ const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { GoogleAuth } = require("google-auth-library");
+const { validateKtpImagePayload, KtpImageValidationError } = require("./ktp-image-validation");
 
 initializeApp();
 const adminAuth = getAuth();
@@ -147,35 +148,16 @@ exports.scanKtpDocument = onCall({
     throw new HttpsError("failed-precondition", "Konfigurasi Vertex AI belum lengkap. Atur VERTEX_PROJECT_ID lalu deploy ulang.");
   }
 
-  const mimeType = clean(request.data?.mimeType, 40).toLowerCase();
-  if (!["image/jpeg", "image/png"].includes(mimeType)) {
-    throw new HttpsError("invalid-argument", "Format foto harus JPG atau PNG.");
+  let imagePayload;
+  try {
+    imagePayload = validateKtpImagePayload(request.data, MAX_IMAGE_BYTES);
+  } catch (error) {
+    if (error instanceof KtpImageValidationError) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    throw error;
   }
-  const imageBase64 = String(request.data?.imageBase64 || "").replace(/^data:image\/(?:jpeg|png);base64,/i, "");
-  if (!imageBase64) {
-    throw new HttpsError("invalid-argument", "Data foto KTP tidak valid.");
-  }
-  const maxBase64Chars = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
-  if (imageBase64.length > maxBase64Chars) {
-    throw new HttpsError("invalid-argument", "Ukuran foto setelah kompresi harus maksimal 6 MB.");
-  }
-  if (imageBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
-    throw new HttpsError("invalid-argument", "Data foto KTP tidak valid.");
-  }
-
-  const imageBuffer = Buffer.from(imageBase64, "base64");
-  if (!imageBuffer.length || imageBuffer.length > MAX_IMAGE_BYTES) {
-    throw new HttpsError("invalid-argument", "Ukuran foto setelah kompresi harus maksimal 6 MB.");
-  }
-
-  // Reject MIME spoofing before forwarding bytes to the paid OCR processor.
-  const isJpeg = imageBuffer.length >= 3
-    && imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 && imageBuffer[2] === 0xff;
-  const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const isPng = imageBuffer.length >= 8 && imageBuffer.subarray(0, 8).equals(pngSignature);
-  if ((mimeType === "image/jpeg" && !isJpeg) || (mimeType === "image/png" && !isPng)) {
-    throw new HttpsError("invalid-argument", "Isi file tidak sesuai dengan format foto yang dikirim.");
-  }
+  const { mimeType, imageBuffer } = imagePayload;
 
   try {
     // Tahap 1: Document AI OCR. Foto dikirim langsung ke processor dan tidak disimpan ke Cloud Storage.
