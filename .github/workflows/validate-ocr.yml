@@ -6,6 +6,8 @@ on:
       - "feat/**"
     paths:
       - "index.html"
+      - "assets/ocr-config.js"
+      - "worker/**"
       - "functions/**"
       - "firebase.json"
       - ".github/workflows/**"
@@ -14,6 +16,8 @@ on:
       - main
     paths:
       - "index.html"
+      - "assets/ocr-config.js"
+      - "worker/**"
       - "functions/**"
       - "firebase.json"
       - ".github/workflows/**"
@@ -38,8 +42,17 @@ jobs:
           node --check functions/index.js
           node --check functions/ktp-image-validation.js
 
-      - name: Run OCR image validation tests
+      - name: Run legacy Functions validation tests
         run: npm test --prefix functions
+
+      - name: Check Gemini Worker syntax
+        run: |
+          node --check worker/src/index.js
+          node --check worker/src/ktp.js
+          node --check assets/ocr-config.js
+
+      - name: Run Gemini Worker tests
+        run: npm test --prefix worker
 
       - name: Check frontend module syntax
         shell: bash
