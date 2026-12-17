@@ -1,0 +1,49 @@
+name: Validate OCR application
+
+on:
+  push:
+    branches:
+      - "feat/**"
+    paths:
+      - "index.html"
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check Cloud Functions syntax
+        run: |
+          node --check functions/index.js
+          node --check functions/ktp-image-validation.js
+
+      - name: Run OCR image validation tests
+        run: npm test --prefix functions
+
+      - name: Check frontend module syntax
+        shell: bash
+        run: |
+          awk '/<script type="module">/ { active=1; next } /<\/script>/ { if (active) exit } active { print }' index.html > "$RUNNER_TEMP/frontend.mjs"
+          test -s "$RUNNER_TEMP/frontend.mjs"
+          node --check "$RUNNER_TEMP/frontend.mjs"

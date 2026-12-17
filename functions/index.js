@@ -3,6 +3,7 @@ const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { GoogleAuth } = require("google-auth-library");
+const { validateKtpImagePayload, KtpImageValidationError } = require("./ktp-image-validation");
 
 initializeApp();
 const adminAuth = getAuth();
@@ -131,6 +132,8 @@ exports.scanKtpDocument = onCall({
   timeoutSeconds: 90,
   memory: "512MiB",
   maxInstances: 3,
+  // Enable App Check after its provider is initialized for the production web app.
+  // Staff authentication and role checks remain mandatory in the meantime.
   enforceAppCheck: false
 }, async (request) => {
   await requireActiveStaff(request);
@@ -145,18 +148,16 @@ exports.scanKtpDocument = onCall({
     throw new HttpsError("failed-precondition", "Konfigurasi Vertex AI belum lengkap. Atur VERTEX_PROJECT_ID lalu deploy ulang.");
   }
 
-  const mimeType = clean(request.data?.mimeType, 40).toLowerCase();
-  if (!["image/jpeg", "image/png"].includes(mimeType)) {
-    throw new HttpsError("invalid-argument", "Format foto harus JPG atau PNG.");
+  let imagePayload;
+  try {
+    imagePayload = validateKtpImagePayload(request.data, MAX_IMAGE_BYTES);
+  } catch (error) {
+    if (error instanceof KtpImageValidationError) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    throw error;
   }
-  const imageBase64 = String(request.data?.imageBase64 || "").replace(/^data:image\/(?:jpeg|png);base64,/i, "");
-  if (!imageBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(imageBase64)) {
-    throw new HttpsError("invalid-argument", "Data foto KTP tidak valid.");
-  }
-  const imageBuffer = Buffer.from(imageBase64, "base64");
-  if (!imageBuffer.length || imageBuffer.length > MAX_IMAGE_BYTES) {
-    throw new HttpsError("invalid-argument", "Ukuran foto setelah kompresi harus maksimal 6 MB.");
-  }
+  const { mimeType, imageBuffer } = imagePayload;
 
   try {
     // Tahap 1: Document AI OCR. Foto dikirim langsung ke processor dan tidak disimpan ke Cloud Storage.
