@@ -58,12 +58,12 @@ jobs:
             print step["run"]
           ' > "$RUNNER_TEMP/deploy-preflight.sh"
           bash -n "$RUNNER_TEMP/deploy-preflight.sh"
-          DOCUMENT_AI_PROJECT_ID=" umroh-app-database " \
-          DOCUMENT_AI_PROCESSOR_ID=" test-processor-1 " \
-          DOCUMENT_AI_LOCATION=$'\\t asia-southeast1 \\n' \
-          VERTEX_PROJECT_ID=" umroh-app-database " \
-          VERTEX_LOCATION=" asia-southeast1 " \
-          GEMINI_MODEL=" gemini-3.5-flash " \
-            bash "$RUNNER_TEMP/deploy-preflight.sh"
+          export DOCUMENT_AI_PROJECT_ID=" umroh-app-database "
+          export DOCUMENT_AI_PROCESSOR_ID=" test-processor-1 "
+          export DOCUMENT_AI_LOCATION="$(printf '\t asia-southeast1 \n')"
+          export VERTEX_PROJECT_ID=" umroh-app-database "
+          export VERTEX_LOCATION=" asia-southeast1 "
+          export GEMINI_MODEL=" gemini-3.5-flash "
+          bash "$RUNNER_TEMP/deploy-preflight.sh"
           grep -qx 'DOCUMENT_AI_LOCATION=asia-southeast1' functions/.env.umroh-app-database
           grep -qx 'DOCUMENT_AI_PROCESSOR_ID=test-processor-1' functions/.env.umroh-app-database
