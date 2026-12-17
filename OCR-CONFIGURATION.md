@@ -99,7 +99,8 @@ Jangan mengubah aturan ini menjadi akses publik.
 - Token Firebase dan API key tidak dicatat ke log.
 - Foto, hasil Gemini, dan data KTP tidak ditulis ke Firestore/Storage oleh Worker.
 - Response menggunakan `Cache-Control: no-store`.
-- Konfigurasikan rate limiting dan pantau penggunaan Gemini agar biaya tidak disalahgunakan.
+- Worker membatasi setiap akun staf hingga 10 pemindaian per 60 detik. Pembatasan Cloudflare bersifat perkiraan per lokasi edge.
+- Pantau penggunaan Gemini dan siapkan budget alert agar biaya tidak disalahgunakan.
 - Verifikasi hasil secara manual sebelum menyimpan data jemaah.
 
 ## Batas cakupan migrasi
