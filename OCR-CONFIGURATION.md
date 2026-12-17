@@ -1,76 +1,123 @@
 # Konfigurasi OCR KTP — Shabar Tour
 
-## Arsitektur
+## Arsitektur saat ini
 
-Frontend di GitHub Pages memanggil Firebase Callable Cloud Function `scanKtpDocument` di region `asia-southeast1`. Foto diproses langsung oleh Document AI Enterprise OCR. Hanya teks hasil OCR yang dikirim ke Gemini melalui Vertex AI untuk ekstraksi JSON.
+Frontend GitHub Pages memanggil endpoint `/api/ktp/scan` pada Cloudflare Worker. Worker memvalidasi Firebase ID token dan status/role Admin atau Staff, lalu mengirim foto langsung ke Gemini Developer API. Gemini mengembalikan data identitas dengan structured JSON output.
 
-Kode tidak mengunggah foto ke Cloud Storage dan tidak menyimpan foto atau teks OCR ke Firestore. Hasil ekstraksi dikembalikan ke browser untuk mengisi formulir.
+OCR menggunakan model default `gemini-3.5-flash-lite`.
 
-## Model Gemini
+Tidak ada penggunaan Document AI, Vertex AI, Tesseract.js, PaddleOCR, Firebase Cloud Functions, atau Firebase Storage pada jalur pemindaian KTP. Foto dan hasil ekstraksi tidak disimpan oleh Worker.
 
-Default model adalah `gemini-3.5-flash`. Dokumentasi Google saat ini mencantumkan model ID tersebut, dukungan GenerateContent API, structured output, dan region `asia-southeast1`.
+## Files
 
-Jangan mengembalikan default ke `gemini-2.5-flash`; model tersebut sudah tidak digunakan oleh konfigurasi repository ini.
-
-## Runtime Node.js
-
-Cloud Functions menggunakan Node.js 22 pada `functions/package.json` dan `firebase.json`. Workflow deployment GitHub Actions juga menyiapkan Node.js 22. Jangan gunakan kembali Node.js 20 karena runtime tersebut sudah mencapai tanggal decommission Google Cloud pada 30 Oktober 2026.
-
-## Environment variables
-
-Workflow `.github/workflows/deploy-firebase-backend.yml` menghasilkan `functions/.env.umroh-app-database` dari GitHub Actions repository variables. File sementara ini diabaikan Git.
-
-| Variable | Keterangan |
+| Path | Fungsi |
 |---|---|
-| `DOCUMENT_AI_PROJECT_ID` | Project ID pemilik processor Document AI |
-| `DOCUMENT_AI_PROCESSOR_ID` | ID processor saja |
-| `DOCUMENT_AI_LOCATION` | Lokasi processor yang sebenarnya |
-| `VERTEX_PROJECT_ID` | Project ID untuk Vertex AI |
-| `VERTEX_LOCATION` | Lokasi Vertex AI |
-| `GEMINI_MODEL` | Default `gemini-3.5-flash` |
+| `worker/src/index.js` | HTTP API, CORS, verifikasi Firebase login/role, pemanggilan Gemini |
+| `worker/src/ktp.js` | Validasi JPEG/PNG, batas ukuran, normalisasi field KTP |
+| `worker/src/ktp.test.js` | Unit tests untuk input gambar dan normalisasi data |
+| `worker/wrangler.toml` | Nama Worker, model, project Firebase, origin yang diizinkan |
+| `assets/ocr-config.js` | URL endpoint Worker untuk frontend |
+| `worker/README.md` | Panduan setup/deploy lengkap |
 
-Processor ID dan lokasi harus disalin dari detail processor di Google Cloud Console. Jangan mengasumsikan project Document AI sama dengan project Firebase. Jangan menyimpan API key atau private key pada repository variables.
+## Model Gemini dan data
 
-## IAM runtime
+- Model default: `gemini-3.5-flash-lite`.
+- API: Gemini Developer API `generateContent`.
+- Input gambar dikirim sebagai `inline_data` (JPEG) bersama instruksi ekstraksi.
+- Output diminta menggunakan `responseMimeType: application/json` dan schema field KTP.
+- Suhu model 0 untuk mengurangi variasi keluaran.
+- Jika data tidak terbaca atau meragukan, model diminta mengembalikan string kosong, bukan menebak.
+- Untuk KTP asli/produksi, gunakan Gemini API Paid Tier. Jangan gunakan Free Tier untuk data identitas sensitif; periksa ketentuan dan data-use policy Google terbaru.
 
-Function menggunakan runtime service account Cloud Functions, bukan service account deployment GitHub Actions.
+## Worker secrets
 
-- Project Document AI: berikan `roles/documentai.apiUser`.
-- Project Vertex AI: berikan `roles/aiplatform.user`.
+Gunakan Cloudflare Worker Secrets, bukan `vars`:
 
-Gunakan izin minimum. Jangan memberikan Owner hanya untuk menjalankan OCR.
-
-## App Check
-
-`scanKtpDocument` saat ini menggunakan `enforceAppCheck: false` karena frontend belum dikonfigurasi untuk mengirim token App Check. Akses tetap dilindungi Firebase Authentication dan pemeriksaan role Admin/Staff aktif di server.
-
-Sebelum mengaktifkan `enforceAppCheck: true`, daftarkan aplikasi web di Firebase App Check, konfigurasi provider reCAPTCHA, inisialisasikan App Check di frontend, dan uji pemanggilan function. Mengaktifkan enforcement terlalu dini akan membuat pemindaian gagal.
-
-## Validasi gambar
-
-Frontend mengompres foto menjadi JPEG. Backend menerima JPEG/PNG, memeriksa ukuran maksimal 6 MB, dan memeriksa signature file sebelum mengirimkannya ke Document AI. Pemeriksaan ini membantu mencegah MIME type palsu dan request yang terlalu besar.
-
-## Privasi dan biaya
-
-Foto dikirim sementara ke Google Document AI untuk diproses; teks OCR dikirim ke Gemini. Kode tidak menyimpan keduanya secara permanen. Batasi akses pada akun staf aktif dan selalu periksa hasil ekstraksi sebelum menyimpan data jemaah.
-
-Periksa harga terbaru Document AI, Vertex AI, dan Firebase/Cloud Functions sebelum penggunaan rutin. Kuota gratis Document AI dan harga layanan dapat berubah.
-
-## Troubleshooting
-
-| Error / gejala | Pemeriksaan |
+| Secret | Keterangan |
 |---|---|
-| `functions/not-found` | Function `scanKtpDocument` belum berhasil di-deploy atau region frontend tidak cocok |
-| `failed-precondition` | Periksa project ID dan Processor ID pada GitHub Actions variables |
-| `permission-denied` dari aplikasi | Pastikan profil pengguna aktif dan role Admin/Staff |
-| `PERMISSION_DENIED` dari Google API | Periksa IAM runtime service account pada project Document AI dan Vertex AI |
-| Processor tidak ditemukan | Periksa Processor ID dan lokasi processor |
-| Foto tidak terbaca | Gunakan foto depan KTP yang terang, lurus, tidak buram, dan tidak terpotong |
+| `GEMINI_API_KEY` | API key Gemini Paid Tier |
+| `FIREBASE_API_KEY` | Firebase Web API Key untuk Identity Toolkit validation |
 
-Referensi resmi:
-- Document AI Enterprise OCR: https://cloud.google.com/document-ai/docs/enterprise-document-ocr
-- Document AI IAM roles: https://cloud.google.com/document-ai/docs/access-control/iam-roles
-- Document AI pricing: https://cloud.google.com/products/document-ai/pricing
-- Gemini 3.5 Flash: https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash
-- Firebase App Check for Cloud Functions: https://firebase.google.com/docs/app-check/cloud-functions
-- Calling Firebase Callable Functions: https://firebase.google.com/docs/functions/callable
+Jangan menyimpan API key di `index.html`, file `assets/ocr-config.js`, `wrangler.toml`, GitHub repository, atau log.
+
+## Konfigurasi non-rahasia
+
+File `worker/wrangler.toml`:
+
+| Variable | Default |
+|---|---|
+| `FIREBASE_PROJECT_ID` | `umroh-app-database` |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
+| `ALLOWED_ORIGINS` | `https://shabartour.github.io` dan localhost |
+
+Pastikan origin sesuai alamat domain halaman aplikasi. Origin hanya berisi skema + host, bukan path repository.
+
+## Deploy
+
+Dari root repository:
+
+```bash
+cd worker
+npx wrangler@latest login
+npx wrangler@latest secret put GEMINI_API_KEY
+npx wrangler@latest secret put FIREBASE_API_KEY
+npx wrangler@latest deploy
+```
+
+Salin URL Worker, lalu atur `assets/ocr-config.js`:
+
+```js
+window.SHABAR_OCR_API_URL = "https://<nama-worker>.<subdomain-cloudflare>.workers.dev/api/ktp/scan";
+```
+
+Commit perubahan endpoint ke branch utama setelah diuji.
+
+## Autentikasi dan otorisasi
+
+1. Frontend mengambil Firebase ID token dari sesi login aktif.
+2. Worker memvalidasi token melalui Firebase Authentication REST API.
+3. Worker membaca `users/{uid}` menggunakan token yang sama; Firestore Security Rules tetap berlaku.
+4. Worker hanya mengizinkan `aktif === true` dan role Admin/Staff.
+5. Token invalid, akun disabled/nonaktif, role Viewer, atau dokumen profil yang tidak tersedia ditolak.
+
+Dokumen profil harus tetap dapat dibaca oleh pemiliknya sendiri melalui aturan:
+
+```rules
+match /users/{userId} {
+  allow get: if signedIn()
+    && (request.auth.uid == userId || isAdmin());
+}
+```
+
+Jangan mengubah aturan ini menjadi akses publik.
+
+## Validasi dan privasi
+
+- Hanya JPEG/PNG.
+- Ukuran gambar maksimal 6 MB.
+- Tanda tangan file diverifikasi selain MIME type.
+- Token Firebase dan API key tidak dicatat ke log.
+- Foto, hasil Gemini, dan data KTP tidak ditulis ke Firestore/Storage oleh Worker.
+- Response menggunakan `Cache-Control: no-store`.
+- Konfigurasikan rate limiting dan pantau penggunaan Gemini agar biaya tidak disalahgunakan.
+- Verifikasi hasil secara manual sebelum menyimpan data jemaah.
+
+## Batas cakupan migrasi
+
+Fungsi Firebase Callable berikut masih dipakai UI Manajemen Pengguna:
+- `adminCreateUser`
+- `adminSetUserActive`
+- `adminDeleteUser`
+
+Perubahan OCR ini tidak memigrasikan fungsi tersebut. Jangan menyimpulkan keseluruhan aplikasi sudah bebas Firebase Cloud Functions/Blaze hanya karena pemindaian KTP sudah berjalan di Cloudflare Worker.
+
+## Pengujian
+
+```bash
+node --check worker/src/index.js
+node --check worker/src/ktp.js
+npm test --prefix worker
+```
+
+Uji Admin/Staff aktif, Viewer, akun nonaktif, token kedaluwarsa, origin tidak sah, gambar invalid, gambar lebih 6 MB, response Gemini, dan kuota API.
+
