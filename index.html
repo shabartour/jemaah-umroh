@@ -1840,30 +1840,11 @@
     }
 
     /* ==========================================================================
-       OCR KTP - pemrosesan foto berlangsung di browser, bukan di Firebase.
-       ========================================================================== */
+       OCR KTP — browser hanya menyiapkan foto; Document AI dan Gemini berjalan
+       di Firebase Cloud Functions agar kredensial Google Cloud tidak terekspos.
+       ========================================================================= */
     let selectedKtpFile = null;
     let ktpPreviewObjectUrl = null;
-    let ktpOcrWorker = null;
-    let tesseractScriptPromise = null;
-
-    function loadTesseractLibrary() {
-      if (window.Tesseract?.createWorker) return Promise.resolve();
-      if (tesseractScriptPromise) return tesseractScriptPromise;
-
-      tesseractScriptPromise = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
-        script.async = true;
-        script.onload = () => resolve();
-        script.onerror = () => {
-          tesseractScriptPromise = null;
-          reject(new Error('Pustaka OCR gagal dimuat. Periksa koneksi internet, lalu coba kembali.'));
-        };
-        document.head.appendChild(script);
-      });
-      return tesseractScriptPromise;
-    }
 
     function setKtpOcrStatus(message, isError = false) {
       const status = document.getElementById('ktpOcrStatus');
@@ -1966,145 +1947,7 @@
       });
     }
 
-    function parseKtpDate(value) {
-      const normalized = String(value || '')
-        .toUpperCase()
-        .replace(/[OQ]/g, '0')
-        .replace(/[IL]/g, '1');
-      const match = normalized.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/);
-      if (!match) return '';
-      const day = Number(match[1]);
-      const month = Number(match[2]);
-      const year = Number(match[3]);
-      const parsed = new Date(year, month - 1, day);
-      if (year < 1900 || year > new Date().getFullYear() ||
-          parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) return '';
-      return year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
-    }
-
-    function parseKtpOcrText(rawText) {
-      const expandedOcrText = String(rawText || '')
-        .replace(/\r/g, '\n')
-        .replace(/[ \t]+(?=(?:TEMPAT\s*[/,]?\s*TGL\s*LAHIR|TEMPAT\s*LAHIR|TGL\s*LAHIR|JENIS\s*KELAMIN|KEL\s*[/]\s*DESA|KELURAHAN|KECAMATAN|PROVINSI|KABUPATEN|KOTA|NIK|NAMA|ALAMAT|RT\s*[/]\s*RW)\b)/gi, '\n');
-      const lines = expandedOcrText.split(/\n+/)
-        .map(line => line.replace(/\s+/g, ' ').trim())
-        .map(line => line.replace(/^(PROVINSI|KABUPATEN|KECAMATAN|NAMA|NIK|ALAMAT|KEL\s*[/]\s*DESA|KELURAHAN|DESA|JENIS\s*KELAMIN|TEMPAT\s*[/,]?\s*TGL\s*LAHIR|TEMPAT\s*LAHIR|TGL\s*LAHIR)(?=[A-Z0-9])/i, '$1 '))
-        .filter(Boolean);
-
-      const labelStart = /^(?:NIK\b|NAMA\b|TEMPAT\b|TGL\b|JENIS\b|KELAMIN\b|ALAMAT\b|RT\s*[/ ]?\s*RW\b|KEL(?:URAHAN)?\b|DESA\b|KECAMATAN\b|KAB(?:UPATEN)?\b|KOTA\b|PROVINSI\b|AGAMA\b|STATUS\b|PEKERJAAN\b|KEWARGANEGARAAN\b|BERLAKU\b)/i;
-
-      const cleanValue = value => String(value || '')
-        .replace(/^[\s:：=\-–]+/, '')
-        .replace(/[|]/g, 'I')
-        .trim();
-
-      const getLabeledValue = (labelRegex, maxNextLines = 2) => {
-        for (let index = 0; index < lines.length; index++) {
-          const line = lines[index];
-          const match = line.match(labelRegex);
-          if (!match) continue;
-
-          let remainder = cleanValue(line.slice(match.index + match[0].length));
-          // Hindari salah mengambil token label yang tertinggal setelah label utama.
-          remainder = remainder.replace(/^(?:[:：=\-–]|TEMPAT\s*[/]?\s*TGL\s*LAHIR)\s*/i, '').trim();
-          if (remainder && !labelStart.test(remainder)) return remainder;
-
-          const following = [];
-          for (let next = index + 1; next < lines.length && next <= index + maxNextLines; next++) {
-            const candidate = cleanValue(lines[next]);
-            if (!candidate || labelStart.test(candidate)) break;
-            following.push(candidate);
-          }
-          if (following.length) return following.join(' ');
-        }
-        return '';
-      };
-
-      const nikLines = lines.filter(line => /\bNIK\b/i.test(line));
-      const digitRuns = [];
-      nikLines.concat(lines).forEach(line => {
-        const candidates = line.match(/[0-9OQILSBG][0-9OQILSBG\s]{14,22}[0-9OQILSBG]/gi) || [];
-        candidates.forEach(candidate => {
-          const normalized = candidate.toUpperCase()
-            .replace(/[OQ]/g, '0')
-            .replace(/[IL]/g, '1')
-            .replace(/S/g, '5')
-            .replace(/B/g, '8')
-            .replace(/G/g, '6')
-            .replace(/\D/g, '');
-          if (normalized.length === 16) digitRuns.push(normalized);
-        });
-      });
-      const nik = digitRuns[0] || '';
-
-      // Pada sebagian foto, label TEMPAT/TGL LAHIR terpisah dari nilai tempat dan tanggalnya.
-      const birthLabel = /(?:^|\s)(?:TEMPAT\s*[/,]?\s*TGL\s*LAHIR|TEMPAT\s*LAHIR|TGL\s*LAHIR)\b/i;
-      let birthValue = getLabeledValue(birthLabel, 3);
-      if (!birthValue) {
-        const labelIndex = lines.findIndex(line => birthLabel.test(line));
-        if (labelIndex >= 0) birthValue = lines.slice(labelIndex + 1, labelIndex + 4)
-          .filter(line => !labelStart.test(line)).join(' ');
-      }
-
-      const dateMatch = birthValue.match(/([0-9OQIL]{1,2}[-/.][0-9OQIL]{1,2}[-/.][0-9OQIL]{4})/i);
-      let tempatLahir = '';
-      let tanggalLahir = dateMatch ? parseKtpDate(dateMatch[1]) : '';
-      if (dateMatch) {
-        tempatLahir = birthValue.slice(0, dateMatch.index).replace(/[,;:\s]+$/, '').trim();
-      } else {
-        // Cadangan jika tanggal terbaca di baris sesudah label, namun tidak menyatu pada hasil OCR.
-        const birthIndex = lines.findIndex(line => birthLabel.test(line));
-        if (birthIndex >= 0) {
-          for (let index = birthIndex + 1; index < Math.min(lines.length, birthIndex + 4); index++) {
-            const possibleDate = lines[index].match(/[0-9OQIL]{1,2}[-/.][0-9OQIL]{1,2}[-/.][0-9OQIL]{4}/i);
-            if (possibleDate) {
-              tanggalLahir = parseKtpDate(possibleDate[0]);
-              const prior = lines.slice(birthIndex + 1, index).join(' ').trim();
-              tempatLahir = prior || lines[index].slice(0, possibleDate.index).replace(/[,;:\s]+$/, '').trim();
-              break;
-            }
-          }
-        }
-      }
-      if (!tempatLahir && birthValue) {
-        tempatLahir = birthValue.replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/, '').replace(/[,;:\s]+$/, '').trim();
-      }
-
-      let jenisKelamin = '';
-      const genderText = lines.find(line => /PEREMPUAN|LAKI[-\s]?LAKI/i.test(line)) || '';
-      if (/PEREMPUAN/i.test(genderText)) jenisKelamin = 'Perempuan';
-      else if (/LAKI[-\s]?LAKI/i.test(genderText)) jenisKelamin = 'Laki-laki';
-      if (!jenisKelamin) {
-        const genderValue = getLabeledValue(/^JENIS\s*KELAMIN\b/i, 1);
-        if (/PEREMPUAN/i.test(genderValue)) jenisKelamin = 'Perempuan';
-        else if (/LAKI[-\s]?LAKI/i.test(genderValue)) jenisKelamin = 'Laki-laki';
-      }
-
-      const name = getLabeledValue(/(?:^|\s)NAMA\b/i, 1)
-        .replace(/\s+(?:TEMPAT|TGL|JENIS|ALAMAT)\b.*$/i, '').trim();
-
-      // Alamat pada KTP kadang menyambung ke baris RT/RW sebelum label Kel/Desa.
-      let alamat = getLabeledValue(/(?:^|\s)ALAMAT\b/i, 3)
-        .replace(/\s+(?:KEL(?:URAHAN)?\s*[/]?\s*DESA|DESA|KECAMATAN)\b.*$/i, '').trim();
-
-      const desaKelurahan = getLabeledValue(/(?:^|\s)(?:KEL\s*[/]\s*DESA|KEL(?:URAHAN)?(?:\s*[/]\s*DESA)?|DESA)\b/i, 2);
-      const kecamatan = getLabeledValue(/(?:^|\s)KECAMATAN\b/i, 2);
-
-      const kabupatenLine = lines.find(line => /(?:^|\s)(?:KABUPATEN|KAB\.?|KOTA)\b/i.test(line)) || '';
-      const kabupatenPrefix = (kabupatenLine.match(/(?:^|\s)(KABUPATEN|KAB\.?|KOTA)\b/i) || [])[1] || '';
-      const kabupatenValue = getLabeledValue(/(?:^|\s)(?:KABUPATEN|KAB\.?|KOTA)\b/i, 2);
-      let kabupatenKota = kabupatenValue;
-      if (kabupatenPrefix && kabupatenValue) {
-        const normalizedPrefix = /^KOTA$/i.test(kabupatenPrefix) ? 'Kota' : 'Kabupaten';
-        kabupatenKota = normalizedPrefix + ' ' + kabupatenValue.replace(/^(?:KABUPATEN|KAB\.?|KOTA)\s*/i, '');
-      }
-
-      const provinsi = getLabeledValue(/(?:^|\s)PROVINSI\b/i, 2);
-
-      return { nik, nama: name, tempatLahir, tanggalLahir, jenisKelamin, alamat, desaKelurahan, kecamatan, kabupatenKota, provinsi };
-    }
-
-        async function prepareKtpAiPayload(file) {
+    async function prepareKtpAiPayload(file) {
       const canvas = await prepareKtpImage(file);
       const maxDimension = 2200;
       const scale = Math.min(1, maxDimension / Math.max(canvas.width, canvas.height));
@@ -2146,7 +1989,7 @@
       try {
         const imagePayload = await prepareKtpAiPayload(selectedKtpFile);
         setKtpOcrProgress(0.15);
-        setKtpOcrStatus('Document AI sedang membaca teks pada KTP...');
+        setKtpOcrStatus('Document AI dan Gemini sedang memproses KTP. Jangan tutup formulir...');
         const response = await scanKtpCallable(imagePayload);
         const fields = response?.data?.fields || {};
         const parsed = {
@@ -2162,8 +2005,8 @@
           kabupatenKota: String(fields.kabupatenKota || ''),
           provinsi: String(fields.provinsi || '')
         };
-        setKtpOcrProgress(0.75);
-        setKtpOcrStatus('Gemini sedang menyusun data identitas dan mencocokkan wilayah...');
+        setKtpOcrProgress(0.82);
+        setKtpOcrStatus('Hasil AI diterima. Menyiapkan data untuk formulir...');
 
         if (parsed.alamat && parsed.rtRw && !/RT\s*\/?\s*RW/i.test(parsed.alamat)) {
           parsed.alamat = parsed.alamat + ', RT/RW ' + parsed.rtRw;
