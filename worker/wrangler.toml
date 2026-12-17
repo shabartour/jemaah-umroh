@@ -1,0 +1,22 @@
+name = "shabar-tour-ktp-ocr"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+workers_dev = true
+
+[vars]
+FIREBASE_PROJECT_ID = "umroh-app-database"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+ALLOWED_ORIGINS = "https://shabartour.github.io,http://localhost:5500,http://127.0.0.1:5500"
+
+[observability]
+enabled = true
+
+
+# Approximate per-user request guard: up to 10 KTP scans per 60 seconds.
+[[ratelimits]]
+name = "KTP_OCR_LIMITER"
+namespace_id = "91570261"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60

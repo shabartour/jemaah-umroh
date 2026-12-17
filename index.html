@@ -798,7 +798,7 @@
               <p class="text-xs font-bold text-emerald-900"><i class="fa-solid fa-id-card mr-1.5"></i>Input Otomatis dari KTP</p>
               <p class="text-[10px] text-slate-600 mt-1">Foto KTP bagian depan dengan jelas, lalu pindai untuk mengisi formulir.</p>
             </div>
-            <span class="text-[10px] text-emerald-800 bg-white/80 border border-emerald-100 rounded-full px-2.5 py-1">AI OCR · Document AI + Gemini</span>
+            <span class="text-[10px] text-emerald-800 bg-white/80 border border-emerald-100 rounded-full px-2.5 py-1">AI OCR · Gemini 3.5 Flash-Lite</span>
           </div>
           <input id="inputKtpFile" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleKtpFileSelected(this.files && this.files[0])">
           <div class="flex flex-wrap gap-2">
@@ -813,7 +813,7 @@
             <img id="ktpPreviewImage" alt="Pratinjau foto KTP" class="w-20 h-14 object-cover rounded border border-slate-200">
             <div class="min-w-0">
               <p id="ktpFileName" class="text-[11px] font-semibold text-slate-700 truncate"></p>
-              <p class="text-[10px] text-slate-400">Foto dikirim sementara ke layanan OCR Google melalui koneksi aman dan tidak disimpan ke Firestore atau Cloud Storage.</p>
+              <p class="text-[10px] text-slate-400">Foto dikirim melalui koneksi aman ke Gemini AI untuk dibaca. Aplikasi tidak menyimpan foto ke Firestore atau Firebase Storage.</p>
             </div>
             <button type="button" onclick="clearKtpFile()" class="ml-auto text-slate-400 hover:text-red-600 p-2" aria-label="Hapus foto KTP"><i class="fa-solid fa-trash"></i></button>
           </div>
@@ -1048,6 +1048,9 @@
     </div>
   </footer>
 
+  <!-- OCR API endpoint config (Cloudflare Worker) -->
+  <script src="assets/ocr-config.js"></script>
+
   <!-- ==================== JAVASCRIPT LOGIC & FIREBASE SDK INTEGRATION ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
@@ -1086,7 +1089,6 @@
 
     let app = null, db = null, auth = null;
     let functionsClient = null;
-    let scanKtpCallable = null;
     let adminCreateUserCallable = null;
     let adminSetUserActiveCallable = null;
     let adminDeleteUserCallable = null;
@@ -1337,7 +1339,6 @@
       db = getFirestore(app);
       auth = getAuth(app);
       functionsClient = getFunctions(app, "asia-southeast1");
-      scanKtpCallable = httpsCallable(functionsClient, "scanKtpDocument", { timeout: 90000 });
       adminCreateUserCallable = httpsCallable(functionsClient, "adminCreateUser");
       adminSetUserActiveCallable = httpsCallable(functionsClient, "adminSetUserActive");
       adminDeleteUserCallable = httpsCallable(functionsClient, "adminDeleteUser");
@@ -1840,8 +1841,8 @@
     }
 
     /* ==========================================================================
-       OCR KTP — browser hanya menyiapkan foto; Document AI dan Gemini berjalan
-       di Firebase Cloud Functions agar kredensial Google Cloud tidak terekspos.
+       OCR KTP — browser menyiapkan foto; Cloudflare Worker memverifikasi sesi
+       Firebase dan mengirim gambar langsung ke Gemini tanpa menyimpan dokumen.
        ========================================================================= */
     let selectedKtpFile = null;
     let ktpPreviewObjectUrl = null;
@@ -1976,22 +1977,49 @@
         setKtpOcrStatus('Pilih foto KTP terlebih dahulu.', true);
         return;
       }
-      if (!auth?.currentUser || !scanKtpCallable) {
-        setKtpOcrStatus('Sesi staf belum aktif atau layanan OCR AI belum terhubung. Login kembali dan pastikan Cloud Function sudah dideploy.', true);
+      if (!auth?.currentUser) {
+        setKtpOcrStatus('Sesi staf belum aktif. Silakan login kembali.', true);
+        return;
+      }
+
+      const ocrApiUrl = String(window.SHABAR_OCR_API_URL || '').trim();
+      if (!ocrApiUrl) {
+        setKtpOcrStatus('Endpoint Gemini OCR belum diatur. Administrator perlu mengisi URL Cloudflare Worker pada assets/ocr-config.js.', true);
         return;
       }
 
       const button = document.getElementById('btnScanKtp');
       if (button) button.disabled = true;
       setKtpOcrProgress(0);
-      setKtpOcrStatus('Mengoptimalkan foto KTP sebelum dikirim ke Document AI...');
+      setKtpOcrStatus('Mengoptimalkan foto KTP sebelum dikirim ke Gemini AI...');
 
       try {
         const imagePayload = await prepareKtpAiPayload(selectedKtpFile);
-        setKtpOcrProgress(0.15);
-        setKtpOcrStatus('Document AI dan Gemini sedang memproses KTP. Jangan tutup formulir...');
-        const response = await scanKtpCallable(imagePayload);
-        const fields = response?.data?.fields || {};
+        setKtpOcrProgress(0.2);
+        setKtpOcrStatus('Gemini AI sedang membaca foto KTP secara langsung. Mohon tunggu...');
+
+        const idToken = await auth.currentUser.getIdToken();
+        const response = await fetch(ocrApiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + idToken
+          },
+          body: JSON.stringify(imagePayload),
+          cache: 'no-store'
+        });
+
+        let result;
+        try {
+          result = await response.json();
+        } catch (_) {
+          throw new Error('Layanan OCR mengembalikan respons yang tidak dapat dibaca.');
+        }
+        if (!response.ok) {
+          throw new Error(result?.error?.message || 'Pemindaian Gemini gagal (HTTP ' + response.status + ').');
+        }
+
+        const fields = result?.fields || {};
         const parsed = {
           nik: String(fields.nik || ''),
           nama: String(fields.nama || ''),
@@ -2006,11 +2034,12 @@
           provinsi: String(fields.provinsi || '')
         };
         setKtpOcrProgress(0.82);
-        setKtpOcrStatus('Hasil AI diterima. Menyiapkan data untuk formulir...');
+        setKtpOcrStatus('Hasil Gemini diterima. Menyiapkan data untuk formulir...');
 
         if (parsed.alamat && parsed.rtRw && !/RT\s*\/?\s*RW/i.test(parsed.alamat)) {
           parsed.alamat = parsed.alamat + ', RT/RW ' + parsed.rtRw;
         }
+
         const inputFields = [
           ['inputNik', parsed.nik],
           ['inputNamaLengkap', parsed.nama],
@@ -2046,8 +2075,11 @@
           ? ' dan ' + regionResult.selectedCount + ' tingkat wilayah'
           : '';
         const missingFields = [
+          !parsed.nik && 'NIK',
+          !parsed.nama && 'nama',
           !parsed.tempatLahir && 'tempat lahir',
           !parsed.tanggalLahir && 'tanggal lahir',
+          !parsed.alamat && 'alamat',
           !parsed.provinsi && 'provinsi',
           !parsed.kabupatenKota && 'kabupaten/kota',
           !parsed.kecamatan && 'kecamatan',
@@ -2056,15 +2088,12 @@
         const warning = missingFields.length
           ? ' Belum terbaca: ' + missingFields.join(', ') + '. Silakan lengkapi manual.'
           : '';
-        setKtpOcrStatus('Pemindaian AI selesai. ' + filled + ' kolom identitas' + regionMessage + ' berhasil diisi. Periksa seluruh data sebelum menyimpan.' + warning);
+        setKtpOcrStatus('Pemindaian Gemini selesai. ' + filled + ' kolom identitas' + regionMessage + ' berhasil diisi. Periksa seluruh data sebelum menyimpan.' + warning);
       } catch (error) {
-        console.error('Gagal memindai KTP dengan AI:', error);
-        const code = error?.code || '';
-        let message = error?.message || 'Pemindaian AI gagal. Silakan coba lagi.';
-        if (code === 'functions/not-found') {
-          message = 'Cloud Function OCR belum dideploy. Administrator perlu menyelesaikan aktivasi layanan OCR AI terlebih dahulu.';
-        } else if (code === 'functions/unauthenticated') {
-          message = 'Sesi login staf tidak ditemukan. Silakan login kembali.';
+        console.error('Gagal memindai KTP dengan Gemini:', error);
+        let message = error?.message || 'Pemindaian Gemini gagal. Silakan coba lagi.';
+        if (error?.name === 'TypeError') {
+          message = 'Tidak dapat menghubungi layanan OCR. Periksa koneksi, URL Worker, dan konfigurasi CORS.';
         }
         setKtpOcrStatus(message, true);
       } finally {
