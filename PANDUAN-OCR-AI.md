@@ -59,6 +59,10 @@ Buka **GitHub → Settings → Secrets and variables → Actions → Variables**
 
 Project ID dan Processor ID bukan kredensial rahasia, tetapi jangan menyimpan service-account JSON, private key, atau API key di repository variables. Kredensial deployment tetap berada di GitHub Actions Secrets.
 
+## Runtime Node.js
+
+Cloud Functions menggunakan Node.js 22. Workflow GitHub Actions juga menggunakan Node.js 22. Node.js 20 sudah mencapai tanggal decommission Google Cloud pada 30 Oktober 2026, sehingga jangan mengembalikan runtime ke Node.js 20.
+
 ## Deployment
 
 Workflow `.github/workflows/deploy-firebase-backend.yml` hanya mengizinkan deployment produksi dari branch `main`, dan membutuhkan konfirmasi manual.
