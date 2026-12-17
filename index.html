@@ -1841,8 +1841,8 @@
     }
 
     /* ==========================================================================
-       OCR KTP — browser hanya menyiapkan foto; Document AI dan Gemini berjalan
-       di Firebase Cloud Functions agar kredensial Google Cloud tidak terekspos.
+       OCR KTP — browser menyiapkan foto; Cloudflare Worker memverifikasi sesi
+       Firebase dan mengirim gambar langsung ke Gemini tanpa menyimpan dokumen.
        ========================================================================= */
     let selectedKtpFile = null;
     let ktpPreviewObjectUrl = null;
