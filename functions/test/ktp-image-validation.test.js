@@ -76,7 +76,7 @@ test("rejects non-canonical Base64 encodings", () => {
   assert.throws(
     () => validateKtpImagePayload({
       mimeType: "image/jpeg",
-      imageBase64: "////"
+      imageBase64: "AB=="
     }),
     KtpImageValidationError
   );
