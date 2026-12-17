@@ -45,9 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           trim() {
-            local value="\${1-}"
-            value="\${value#"\${value%%[![:space:]]*}"}"
-            value="\${value%"\${value##*[![:space:]]}"}"
+            local value="${1-}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
             printf '%s' "$value"
           }
 
@@ -58,11 +58,11 @@ jobs:
           VERTEX_LOCATION="$(trim "$VERTEX_LOCATION")"
           GEMINI_MODEL="$(trim "$GEMINI_MODEL")"
 
-          : "\${DOCUMENT_AI_PROJECT_ID:=umroh-app-database}"
-          : "\${DOCUMENT_AI_LOCATION:=asia-southeast1}"
-          : "\${VERTEX_PROJECT_ID:=umroh-app-database}"
-          : "\${VERTEX_LOCATION:=asia-southeast1}"
-          : "\${GEMINI_MODEL:=gemini-3.5-flash}"
+          : "${DOCUMENT_AI_PROJECT_ID:=umroh-app-database}"
+          : "${DOCUMENT_AI_LOCATION:=asia-southeast1}"
+          : "${VERTEX_PROJECT_ID:=umroh-app-database}"
+          : "${VERTEX_LOCATION:=asia-southeast1}"
+          : "${GEMINI_MODEL:=gemini-3.5-flash}"
 
           if [[ -z "$DOCUMENT_AI_PROCESSOR_ID" ]]; then
             echo "::error::DOCUMENT_AI_PROCESSOR_ID belum diisi pada GitHub Actions Variables."
