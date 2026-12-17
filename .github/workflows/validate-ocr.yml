@@ -47,3 +47,23 @@ jobs:
           awk '/<script type="module">/ { active=1; next } /<\/script>/ { if (active) exit } active { print }' index.html > "$RUNNER_TEMP/frontend.mjs"
           test -s "$RUNNER_TEMP/frontend.mjs"
           node --check "$RUNNER_TEMP/frontend.mjs"
+
+      - name: Check Firebase deployment preflight
+        shell: bash
+        run: |
+          ruby -ryaml -e '
+            workflow = YAML.load_file(".github/workflows/deploy-firebase-backend.yml")
+            step = workflow.fetch("jobs").fetch("deploy").fetch("steps").find { |item| item["name"] == "Prepare OCR runtime configuration" }
+            abort "OCR preflight step is missing" unless step && step["run"]
+            print step["run"]
+          ' > "$RUNNER_TEMP/deploy-preflight.sh"
+          bash -n "$RUNNER_TEMP/deploy-preflight.sh"
+          export DOCUMENT_AI_PROJECT_ID=" umroh-app-database "
+          export DOCUMENT_AI_PROCESSOR_ID=" test-processor-1 "
+          export DOCUMENT_AI_LOCATION="$(printf '\t asia-southeast1 \n')"
+          export VERTEX_PROJECT_ID=" umroh-app-database "
+          export VERTEX_LOCATION=" asia-southeast1 "
+          export GEMINI_MODEL=" gemini-3.5-flash "
+          bash "$RUNNER_TEMP/deploy-preflight.sh"
+          grep -qx 'DOCUMENT_AI_LOCATION=asia-southeast1' functions/.env.umroh-app-database
+          grep -qx 'DOCUMENT_AI_PROCESSOR_ID=test-processor-1' functions/.env.umroh-app-database

@@ -44,18 +44,62 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
         run: |
           set -euo pipefail
+          trim() {
+            local value="${1-}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            printf '%s' "$value"
+          }
+
+          DOCUMENT_AI_PROJECT_ID="$(trim "$DOCUMENT_AI_PROJECT_ID")"
+          DOCUMENT_AI_PROCESSOR_ID="$(trim "$DOCUMENT_AI_PROCESSOR_ID")"
+          DOCUMENT_AI_LOCATION="$(trim "$DOCUMENT_AI_LOCATION")"
+          VERTEX_PROJECT_ID="$(trim "$VERTEX_PROJECT_ID")"
+          VERTEX_LOCATION="$(trim "$VERTEX_LOCATION")"
+          GEMINI_MODEL="$(trim "$GEMINI_MODEL")"
+
+          : "${DOCUMENT_AI_PROJECT_ID:=umroh-app-database}"
+          : "${DOCUMENT_AI_LOCATION:=asia-southeast1}"
+          : "${VERTEX_PROJECT_ID:=umroh-app-database}"
+          : "${VERTEX_LOCATION:=asia-southeast1}"
+          : "${GEMINI_MODEL:=gemini-3.5-flash}"
+
+          if [[ -z "$DOCUMENT_AI_PROCESSOR_ID" ]]; then
+            echo "::error::DOCUMENT_AI_PROCESSOR_ID belum diisi pada GitHub Actions Variables."
+            exit 1
+          fi
+
+          project_id_pattern='^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
+          if [[ ! "$DOCUMENT_AI_PROJECT_ID" =~ $project_id_pattern || ! "$VERTEX_PROJECT_ID" =~ $project_id_pattern ]]; then
+            echo "::error::DOCUMENT_AI_PROJECT_ID atau VERTEX_PROJECT_ID tidak valid. Periksa nilai GitHub Actions Variables."
+            exit 1
+          fi
+          if [[ ! "$DOCUMENT_AI_PROCESSOR_ID" =~ ^[A-Za-z0-9-]{5,128}$ ]]; then
+            echo "::error::DOCUMENT_AI_PROCESSOR_ID tidak valid. Masukkan Processor ID saja, tanpa resource path."
+            exit 1
+          fi
+          if [[ ! "$DOCUMENT_AI_LOCATION" =~ ^[a-z0-9-]+$ || ! "$VERTEX_LOCATION" =~ ^[a-z0-9-]+$ ]]; then
+            echo "::error::Lokasi Document AI atau Vertex AI tidak valid. Periksa spasi/tab dan nama region."
+            exit 1
+          fi
+          if [[ ! "$GEMINI_MODEL" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::GEMINI_MODEL tidak valid."
+            exit 1
+          fi
+
           cat > functions/.env.umroh-app-database <<EOF
-          DOCUMENT_AI_PROJECT_ID=${DOCUMENT_AI_PROJECT_ID:-umroh-app-database}
-          DOCUMENT_AI_PROCESSOR_ID=${DOCUMENT_AI_PROCESSOR_ID:-}
-          DOCUMENT_AI_LOCATION=${DOCUMENT_AI_LOCATION:-asia-southeast1}
-          VERTEX_PROJECT_ID=${VERTEX_PROJECT_ID:-umroh-app-database}
-          VERTEX_LOCATION=${VERTEX_LOCATION:-asia-southeast1}
-          GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash}
+          DOCUMENT_AI_PROJECT_ID=$DOCUMENT_AI_PROJECT_ID
+          DOCUMENT_AI_PROCESSOR_ID=$DOCUMENT_AI_PROCESSOR_ID
+          DOCUMENT_AI_LOCATION=$DOCUMENT_AI_LOCATION
+          VERTEX_PROJECT_ID=$VERTEX_PROJECT_ID
+          VERTEX_LOCATION=$VERTEX_LOCATION
+          GEMINI_MODEL=$GEMINI_MODEL
           EOF
           chmod 600 functions/.env.umroh-app-database
-          if [[ -z "${DOCUMENT_AI_PROCESSOR_ID:-}" ]]; then
-            echo "::warning::DOCUMENT_AI_PROCESSOR_ID is not configured. OCR will return a setup error until the GitHub Actions variable is added."
-          fi
+
+          echo "OCR runtime configuration validated (values are intentionally not printed)."
+          echo "Document AI location: $DOCUMENT_AI_LOCATION"
+          echo "Vertex AI location: $VERTEX_LOCATION"
 
       - name: Install Cloud Functions dependencies
         run: npm install --prefix functions
