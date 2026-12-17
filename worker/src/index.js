@@ -132,7 +132,7 @@ async function requireActiveStaff(request, env) {
     return { ok: false, status: 403, message: "Hanya Admin atau Staff aktif yang boleh memindai KTP." };
   }
 
-  return { ok: true, idToken };
+  return { ok: true, idToken, uid: user.localId };
 }
 
 async function callGemini(image, env) {
@@ -248,6 +248,20 @@ export default {
     const authorization = await requireActiveStaff(request, env);
     if (!authorization.ok) {
       return jsonResponse({ error: { message: authorization.message } }, authorization.status, origin, env);
+    }
+
+    // Limit each authenticated staff account to 10 scans per 60-second window.
+    // Cloudflare's Workers Rate Limiting API is approximate per edge location.
+    if (env.KTP_OCR_LIMITER) {
+      const limit = await env.KTP_OCR_LIMITER.limit({ key: authorization.uid });
+      if (!limit.success) {
+        return jsonResponse(
+          { error: { message: "Batas pemindaian sementara tercapai. Tunggu sekitar satu menit sebelum mencoba lagi." } },
+          429,
+          origin,
+          env
+        );
+      }
     }
 
     let payload;
