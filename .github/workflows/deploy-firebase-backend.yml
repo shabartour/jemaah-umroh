@@ -45,9 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           trim() {
-            local value="${1-}"
-            value="${value#"${value%%[![:space:]]*}"}"
-            value="${value%"${value##*[![:space:]]}"}"
+            local value="\${1-}"
+            value="\${value#"\${value%%[![:space:]]*}"}"
+            value="\${value%"\${value##*[![:space:]]}"}"
             printf '%s' "$value"
           }
 
@@ -58,25 +58,18 @@ jobs:
           VERTEX_LOCATION="$(trim "$VERTEX_LOCATION")"
           GEMINI_MODEL="$(trim "$GEMINI_MODEL")"
 
-          : "${DOCUMENT_AI_PROJECT_ID:=umroh-app-database}"
-          : "${DOCUMENT_AI_LOCATION:=asia-southeast1}"
-          : "${VERTEX_PROJECT_ID:=umroh-app-database}"
-          : "${VERTEX_LOCATION:=asia-southeast1}"
-          : "${GEMINI_MODEL:=gemini-3.5-flash}"
+          : "\${DOCUMENT_AI_PROJECT_ID:=umroh-app-database}"
+          : "\${DOCUMENT_AI_LOCATION:=asia-southeast1}"
+          : "\${VERTEX_PROJECT_ID:=umroh-app-database}"
+          : "\${VERTEX_LOCATION:=asia-southeast1}"
+          : "\${GEMINI_MODEL:=gemini-3.5-flash}"
 
           if [[ -z "$DOCUMENT_AI_PROCESSOR_ID" ]]; then
             echo "::error::DOCUMENT_AI_PROCESSOR_ID belum diisi pada GitHub Actions Variables."
             exit 1
           fi
 
-          project_id_pattern='^[a-z][a-z0-9-]{4,28}[a-z0-9]
-
-      - name: Install Cloud Functions dependencies
-        run: npm install --prefix functions
-
-      - name: Deploy Firestore Rules and Cloud Functions
-        run: npx --yes firebase-tools@latest deploy --only firestore:rules,functions --project umroh-app-database --non-interactive
-
+          project_id_pattern='^[a-z][a-z0-9-]{4,28}[a-z0-9]$'
           if [[ ! "$DOCUMENT_AI_PROJECT_ID" =~ $project_id_pattern || ! "$VERTEX_PROJECT_ID" =~ $project_id_pattern ]]; then
             echo "::error::DOCUMENT_AI_PROJECT_ID atau VERTEX_PROJECT_ID tidak valid. Periksa nilai GitHub Actions Variables."
             exit 1
