@@ -74,7 +74,8 @@ Firebase Web API Key bukan pengganti autentikasi. Worker tetap wajib memvalidasi
 - Respons diberi `Cache-Control: no-store`.
 - Worker tidak menulis foto atau hasil OCR ke Firestore, Firebase Storage, Cloudflare R2, atau penyimpanan lain.
 - Isi foto dikirim ke Gemini untuk inferensi. Untuk data KTP produksi, gunakan Paid Tier dan tinjau kebijakan retensi/privasi yang berlaku.
-- Siapkan batas penggunaan, pemantauan kuota, dan budget alert pada proyek Gemini. Atur juga rate limiting di Cloudflare untuk mencegah penyalahgunaan biaya.
+- Worker membatasi setiap akun staf hingga 10 pemindaian per 60 detik melalui Rate Limiting API Cloudflare. Batas ini bersifat perkiraan per lokasi edge, bukan kuota global yang ketat.
+- Siapkan batas penggunaan, pemantauan kuota, dan budget alert pada proyek Gemini.
 - Hasil AI bukan bukti identitas yang diverifikasi. Petugas wajib memeriksa NIK, nama, tanggal lahir, alamat, dan pilihan wilayah dengan dokumen asli.
 
 ## Catatan penting: Firebase Cloud Functions lainnya
