@@ -1,76 +1,72 @@
 # Konfigurasi OCR KTP — Shabar Tour
 
-## Arsitektur yang digunakan
+## Arsitektur
 
-Endpoint callable `scanKtpDocument` berjalan sebagai Cloud Function di proyek Firebase `umroh-app-database`. Alurnya:
+Frontend di GitHub Pages memanggil Firebase Callable Cloud Function `scanKtpDocument` di region `asia-southeast1`. Foto diproses langsung oleh Document AI Enterprise OCR. Hanya teks hasil OCR yang dikirim ke Gemini melalui Vertex AI untuk ekstraksi JSON.
 
-1. Foto KTP dikirim dari aplikasi ke Cloud Function.
-2. Google Document AI membaca tulisan pada foto menggunakan processor yang telah dibuat di Google Cloud.
-3. Teks hasil OCR dikirim ke Gemini melalui Vertex AI.
-4. Gemini mengembalikan JSON terstruktur untuk diisikan ke formulir jemaah.
-
-Foto tidak disimpan ke Cloud Storage oleh kode saat ini. Gemini menerima teks OCR, bukan foto KTP.
+Kode tidak mengunggah foto ke Cloud Storage dan tidak menyimpan foto atau teks OCR ke Firestore. Hasil ekstraksi dikembalikan ke browser untuk mengisi formulir.
 
 ## Model Gemini
 
-Default model telah diperbarui menjadi `gemini-3.5-flash`. Model ini mendukung GenerateContent API dan structured output serta tersedia di region `asia-southeast1` (Singapore).
+Default model adalah `gemini-3.5-flash`. Dokumentasi Google saat ini mencantumkan model ID tersebut, dukungan GenerateContent API, structured output, dan region `asia-southeast1`.
 
-Model lama `gemini-2.5-flash` telah mencapai tanggal retirement 20 Oktober 2026 dan tidak lagi menjadi default.
+Jangan mengembalikan default ke `gemini-2.5-flash`; model tersebut sudah tidak digunakan oleh konfigurasi repository ini.
 
-## Konfigurasi GitHub Actions
+## Environment variables
 
-Workflow `.github/workflows/deploy-firebase-backend.yml` membuat file dotenv `functions/.env.umroh-app-database` secara otomatis dari GitHub repository variables sebelum deployment. File tersebut tidak disimpan ke repository.
+Workflow `.github/workflows/deploy-firebase-backend.yml` menghasilkan `functions/.env.umroh-app-database` dari GitHub Actions repository variables. File sementara ini diabaikan Git.
 
-Buka **GitHub → Settings → Secrets and variables → Actions → Variables → New repository variable** pada repository ini, lalu buat variabel berikut:
-
-| Variable | Isi |
+| Variable | Keterangan |
 |---|---|
-| `DOCUMENT_AI_PROJECT_ID` | Project ID tempat processor Document AI benar-benar berada. Isi `ocr-identity-app` hanya jika processor memang dibuat di sana; jika tidak, isi `umroh-app-database`. |
-| `DOCUMENT_AI_PROCESSOR_ID` | ID processor Document AI saja, bukan seluruh resource path. |
-| `DOCUMENT_AI_LOCATION` | Lokasi processor yang tampil di Document AI. Contoh `asia-southeast1` untuk Singapore. |
-| `VERTEX_PROJECT_ID` | Project ID tempat Vertex AI akan dijalankan. Default yang disarankan: `umroh-app-database`. |
-| `VERTEX_LOCATION` | `asia-southeast1`. |
-| `GEMINI_MODEL` | `gemini-3.5-flash`. |
+| `DOCUMENT_AI_PROJECT_ID` | Project ID pemilik processor Document AI |
+| `DOCUMENT_AI_PROCESSOR_ID` | ID processor saja |
+| `DOCUMENT_AI_LOCATION` | Lokasi processor yang sebenarnya |
+| `VERTEX_PROJECT_ID` | Project ID untuk Vertex AI |
+| `VERTEX_LOCATION` | Lokasi Vertex AI |
+| `GEMINI_MODEL` | Default `gemini-3.5-flash` |
 
-Tiga nilai terakhir boleh dibiarkan memakai default workflow jika nilainya sama dengan rekomendasi di atas. Namun, `DOCUMENT_AI_PROCESSOR_ID` harus diisi dengan ID processor yang benar sebelum OCR dapat bekerja. Project ID dan Processor ID bukan password atau private key, tetapi jangan memasukkan service-account JSON atau private key sebagai repository variable.
+Processor ID dan lokasi harus disalin dari detail processor di Google Cloud Console. Jangan mengasumsikan project Document AI sama dengan project Firebase. Jangan menyimpan API key atau private key pada repository variables.
 
-Untuk deployment manual dari komputer, salin `.env.example` menjadi `.env.umroh-app-database` di dalam folder `functions`, kemudian isi nilainya. Jangan commit file `.env.umroh-app-database`.
+## IAM runtime
 
-## Menemukan project ID, lokasi, dan processor ID
+Function menggunakan runtime service account Cloud Functions, bukan service account deployment GitHub Actions.
 
-1. Buka Google Cloud Console dan pilih project yang berisi processor.
-2. Buka **Document AI → Processors**.
-3. Pilih processor yang dipakai untuk membaca KTP.
-4. Catat **Processor ID** dan **Location** yang terlihat di halaman detail processor.
-5. Isi `DOCUMENT_AI_PROJECT_ID` dengan Project ID pilihan tersebut.
+- Project Document AI: berikan `roles/documentai.apiUser`.
+- Project Vertex AI: berikan `roles/aiplatform.user`.
 
-Jangan menebak Processor ID atau lokasi. Jika processor berada di `ocr-identity-app`, maka isi `DOCUMENT_AI_PROJECT_ID=ocr-identity-app`; kode sekarang akan mengirim permintaan Document AI ke proyek tersebut secara eksplisit.
+Gunakan izin minimum. Jangan memberikan Owner hanya untuk menjalankan OCR.
 
-## API dan izin runtime
+## App Check
 
-Pastikan API berikut aktif pada proyek yang sesuai:
+`scanKtpDocument` saat ini menggunakan `enforceAppCheck: false` karena frontend belum dikonfigurasi untuk mengirim token App Check. Akses tetap dilindungi Firebase Authentication dan pemeriksaan role Admin/Staff aktif di server.
 
-- Proyek Document AI: `documentai.googleapis.com`.
-- Proyek Vertex AI: `aiplatform.googleapis.com`.
-- Proyek Firebase Functions: Cloud Functions, Cloud Build, dan Artifact Registry APIs (deployment Firebase CLI akan memeriksa/mengaktifkannya; billing Blaze harus aktif).
+Sebelum mengaktifkan `enforceAppCheck: true`, daftarkan aplikasi web di Firebase App Check, konfigurasi provider reCAPTCHA, inisialisasikan App Check di frontend, dan uji pemanggilan function. Mengaktifkan enforcement terlalu dini akan membuat pemindaian gagal.
 
-Cloud Function menggunakan **runtime service account** milik fungsi, bukan service account deployment GitHub Actions. Setelah fungsi pertama kali berhasil dibuat, buka detail `scanKtpDocument` dan lihat **Runtime service account**.
+## Validasi gambar
 
-Berikan izin minimum kepada runtime service account tersebut:
+Frontend mengompres foto menjadi JPEG. Backend menerima JPEG/PNG, memeriksa ukuran maksimal 6 MB, dan memeriksa signature file sebelum mengirimkannya ke Document AI. Pemeriksaan ini membantu mencegah MIME type palsu dan request yang terlalu besar.
 
-- Pada proyek Document AI (misalnya `ocr-identity-app`): **Document AI API User** (`roles/documentai.apiUser`), agar fungsi dapat memanggil processor.
-- Pada proyek Vertex AI (misalnya `umroh-app-database`): **Vertex AI User** (`roles/aiplatform.user`), agar fungsi dapat memanggil model Gemini.
+## Privasi dan biaya
 
-Jika Document AI dan Vertex AI berada di proyek yang sama, kedua role dapat diberikan pada proyek itu. Jika berada di proyek berbeda, berikan setiap role pada proyek pemilik layanan masing-masing. Jangan memberikan Owner.
+Foto dikirim sementara ke Google Document AI untuk diproses; teks OCR dikirim ke Gemini. Kode tidak menyimpan keduanya secara permanen. Batasi akses pada akun staf aktif dan selalu periksa hasil ekstraksi sebelum menyimpan data jemaah.
 
-## Perilaku jika konfigurasi belum lengkap
+Periksa harga terbaru Document AI, Vertex AI, dan Firebase/Cloud Functions sebelum penggunaan rutin. Kuota gratis Document AI dan harga layanan dapat berubah.
 
-Jika `DOCUMENT_AI_PROCESSOR_ID` belum diisi, fungsi akan mengembalikan error `failed-precondition` dengan arahan untuk mengatur project dan processor ID. Fungsi manajemen pengguna tidak bergantung pada Processor ID.
+## Troubleshooting
 
-## Referensi
+| Error / gejala | Pemeriksaan |
+|---|---|
+| `functions/not-found` | Function `scanKtpDocument` belum berhasil di-deploy atau region frontend tidak cocok |
+| `failed-precondition` | Periksa project ID dan Processor ID pada GitHub Actions variables |
+| `permission-denied` dari aplikasi | Pastikan profil pengguna aktif dan role Admin/Staff |
+| `PERMISSION_DENIED` dari Google API | Periksa IAM runtime service account pada project Document AI dan Vertex AI |
+| Processor tidak ditemukan | Periksa Processor ID dan lokasi processor |
+| Foto tidak terbaca | Gunakan foto depan KTP yang terang, lurus, tidak buram, dan tidak terpotong |
 
-- Document AI regions: https://cloud.google.com/document-ai/docs/regions
+Referensi resmi:
+- Document AI Enterprise OCR: https://cloud.google.com/document-ai/docs/enterprise-document-ocr
 - Document AI IAM roles: https://cloud.google.com/document-ai/docs/access-control/iam-roles
-- Vertex AI Gemini model lifecycle: https://cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions
-- Gemini 3.5 Flash: https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/3-5-flash
-- Firebase Functions environment configuration: https://firebase.google.com/docs/functions/config-env
+- Document AI pricing: https://cloud.google.com/products/document-ai/pricing
+- Gemini 3.5 Flash: https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash
+- Firebase App Check for Cloud Functions: https://firebase.google.com/docs/app-check/cloud-functions
+- Calling Firebase Callable Functions: https://firebase.google.com/docs/functions/callable
